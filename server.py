@@ -357,7 +357,7 @@ def _identify_yearless_listings(events):
 
 def _build_cache():
     global _loading_progress
-    today_str = date.today().strftime('%Y-%m-%d')
+    today_str = ssr.today_str()
 
     scrapers = [
         ('americancinematheque', fetch_ac_events),
@@ -404,12 +404,20 @@ def _build_cache():
     _EXHIBITION_PREFIXES = ('Calm Morning:', 'Family Matinee Series:')
     prev_data = _cache.get('data') or _load_events_from_disk()
     if prev_data:
-        new_keys = {(e['theater'], e['title'], e['date']) for e in results['events']}
+        def key(e):
+            """What makes two listings the same screening day, ignoring added years."""
+            title = e.get('title', '')
+            # Cached double features carry years the fresh scrape doesn't have yet
+            if '/' in title:
+                title = re.sub(r'\s*/\s*', ' / ', re.sub(r'\s*\(\d{4}\)', '', title))
+            return e['theater'], title, e['date']
+
+        new_keys = {key(e) for e in results['events']}
         for ev in prev_data.get('events', []):
             t = ev.get('title', '')
             if any(t.startswith(p) for p in _EXHIBITION_PREFIXES):
                 continue  # never restore exhibition events
-            if ev.get('date') == today_str and (ev['theater'], t, ev['date']) not in new_keys:
+            if ev.get('date') == today_str and key(ev) not in new_keys:
                 results['events'].append(ev)
 
     _enrich_double_features(results['events'])
@@ -422,11 +430,16 @@ def _build_cache():
     print(f"Cache refreshed — {len(results['events'])} events, errors: {list(results['errors'].keys()) or 'none'}")
 
 def _refresh_loop():
-    """Background thread: rebuild cache on startup then every CACHE_TTL seconds."""
-    _build_cache()
+    """Background thread: rebuild cache on startup then every CACHE_TTL seconds.
+
+    Each rebuild gets its own thread, so an error in one is logged by
+    threading.excepthook and the next one still runs.
+    """
     while True:
+        refresh = threading.Thread(target=_build_cache, daemon=True)
+        refresh.start()
+        refresh.join()
         time.sleep(CACHE_TTL)
-        _build_cache()
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -454,7 +467,7 @@ def parse_date_str(s):
         '%b %d',       # Mar 26
         '%m/%d/%Y',
     ]
-    today = date.today()
+    today = ssr.today()
     for fmt in formats:
         try:
             dt = datetime.strptime(s, fmt)
@@ -566,8 +579,8 @@ def fetch_ac_venue(theater_name, location_term_id):
     """
     events = []
     page = 1
-    today_str = date.today().strftime('%Y-%m-%d')
-    after = (date.today() - timedelta(days=90)).strftime('%Y-%m-%dT00:00:00')
+    today_str = ssr.today_str()
+    after = (ssr.today() - timedelta(days=90)).strftime('%Y-%m-%dT00:00:00')
 
     while True:
         r = requests.get(
@@ -835,7 +848,7 @@ def fetch_academy_events():
     programs = (data.get('props', {})
                     .get('pageProps', {})
                     .get('cfProgramsKeyedByTkId', {}))
-    today = date.today()
+    today = ssr.today()
 
     # First pass: collect candidate programs
     candidates = []
@@ -939,7 +952,7 @@ def fetch_braindead_events():
     r = requests.get('https://studios.wearebraindead.com', headers=HEADERS, timeout=20)
     soup = BeautifulSoup(r.text, 'html.parser')
     events = []
-    today = date.today()
+    today = ssr.today()
 
     # The upcoming-shows panel lists all future screenings
     panel = soup.find(attrs={'data-type': 'upcoming-shows'})
@@ -1077,7 +1090,7 @@ def _nuart_movie_paths():
 
 def fetch_nuart_events():
     """Landmark Nuart Theatre — Gatsby boxofficeapi (scheduledMovies + movies endpoints)."""
-    today_str = date.today().strftime('%Y-%m-%d')
+    today_str = ssr.today_str()
 
     # Step 1: get movie IDs and their scheduled dates + id->path map (parallel)
     with ThreadPoolExecutor(max_workers=2) as ex:
@@ -1152,7 +1165,7 @@ def fetch_nuart_events():
 def fetch_billywilder_events():
     """Billy Wilder Theatre (UCLA FTVA) — Craft CMS GraphQL API."""
     from datetime import timezone, timedelta as td
-    today = date.today().strftime('%Y-%m-%d')
+    today = ssr.today_str()
     query = ('{ entries(section:"ftvaEvent", limit:200, orderBy:"startDateWithTime ASC",'
              f' startDateWithTime:">= {today}") {{'
              ' title, uri, startDateWithTime,'
@@ -1594,7 +1607,7 @@ def fetch_culver_events():
     """The Culver Theater (Culver City) — scraped via RevivalHouses.com.
     The theater's own site (web.theculvertheater.com) blocks server-side access
     via Cloudflare WAF; RevivalHouses aggregates their classic/specialty listings."""
-    today = date.today()
+    today = ssr.today()
     today_str = today.strftime('%Y-%m-%d')
 
     r = requests.get(
@@ -1716,7 +1729,7 @@ def fetch_laemmle_events():
     """Laemmle Theatres — 7 LA County arthouse locations. Mostly first-run, but
     the Anniversary Classics series occasionally screens Sight & Sound-caliber
     revivals, so all daily programming is pulled and matched client-side."""
-    today = date.today()
+    today = ssr.today()
     days = [(today + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(21)]
     tasks = [(name, slug, d) for name, slug in LAEMMLE_THEATERS for d in days]
 

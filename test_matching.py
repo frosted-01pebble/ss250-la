@@ -40,6 +40,9 @@ CASES = [
     ("It's a Wonderful Life (80th Anniversary)", 1946, "It's a Wonderful Life"),
     ('Journey to Italy (Viaggio in Italia) in 4K', 1954, 'Journey to Italy'),
     ('Movie Club: Blue Velvet', 1986, 'Blue Velvet'),
+    # Listings often drop accents, and aliases are written without them
+    ('La Jetee', None, 'La Jetée'),
+    ('Contempt', None, 'Le Mépris'),
 ]
 
 

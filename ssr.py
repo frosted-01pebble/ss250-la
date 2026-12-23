@@ -18,6 +18,7 @@ the interactive pieces (double-bill grouping, ON FILM filter, show-more).
 """
 
 import re
+import unicodedata
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -38,8 +39,13 @@ except Exception:
 MAX_ROWS = 60
 
 
+def today():
+    """Today's date in Los Angeles, whatever the server's clock is set to."""
+    return datetime.now(PACIFIC).date()
+
+
 def today_str():
-    return datetime.now(PACIFIC).strftime('%Y-%m-%d')
+    return today().strftime('%Y-%m-%d')
 
 
 # ── Title matching (ported from app.js) ───────────────────────────────────────
@@ -50,10 +56,11 @@ def today_str():
 _ARTICLE_RE = re.compile(r"^(the|a|an|la|le|les|l'|un|une|des)\s+", re.I)
 _NONWORD_RE = re.compile(r'[^A-Za-z0-9_\s]')
 _SPACE_RE = re.compile(r'\s+')
+_ACCENT_RE = re.compile('[\u0300-\u036f]')
 
 
 def normalize_title(t):
-    t = (t or '').lower()
+    t = _ACCENT_RE.sub('', unicodedata.normalize('NFD', (t or '').lower()))
     t = _ARTICLE_RE.sub('', t)
     t = _NONWORD_RE.sub('', t)
     t = _SPACE_RE.sub(' ', t)

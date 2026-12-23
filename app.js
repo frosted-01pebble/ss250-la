@@ -12,6 +12,8 @@ let _groupIdCounter = 0;
 function normalizeTitle(t) {
   return t
     .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/^(the|a|an|la|le|les|l'|un|une|des)\s+/i, '')
     .replace(/[^\w\s]/g, '')
     .replace(/\s+/g, ' ')
