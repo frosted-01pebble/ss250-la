@@ -1746,6 +1746,7 @@ def fetch_laemmle_events():
 TMDB_KEY = os.environ.get('TMDB_API_KEY', '8054ed3692dfed2068f4c209e12148a2')
 _ss250_cache = {'data': None, 'fetched_at': 0}
 SS250_CACHE_TTL = 86400 * 7  # 7 days
+SS250_BROWSER_TTL = 86400  # a day: the list changes at most weekly, so a browser can keep it
 
 def _load_ss250_from_js():
     try:
@@ -2013,7 +2014,9 @@ def ss250_api():
     elif time.time() - _ss250_cache['fetched_at'] > SS250_CACHE_TTL:
         # In-memory cache stale — refresh in background, serve existing data
         threading.Thread(target=_build_ss250_cache, daemon=True).start()
-    return jsonify(_ss250_cache['data'] or [])
+    resp = jsonify(_ss250_cache['data'] or [])
+    resp.headers['Cache-Control'] = f'public, max-age={SS250_BROWSER_TTL}'
+    return resp
 
 @app.route('/health')
 def health():

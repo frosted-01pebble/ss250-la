@@ -8,6 +8,7 @@ Checks for the cache refresh. Only the network and the clock are faked.
 import os
 import tempfile
 import threading
+import time
 import unittest
 from datetime import date, datetime, timezone
 from unittest import mock
@@ -137,6 +138,27 @@ class RefreshTest(unittest.TestCase):
 
         self.assertEqual([f.exc_type for f in failures], [TypeError])
         self.assertEqual(server._cache['data']['events'], [])
+
+
+class CacheHeaderTest(unittest.TestCase):
+    def setUp(self):
+        """Answer both endpoints from memory, so nothing is fetched."""
+        self.client = server.app.test_client()
+        for patcher in (
+            mock.patch.dict(server._ss250_cache, {'data': [], 'fetched_at': time.time()}),
+            mock.patch.dict(server._cache, {'data': None, 'fetched_at': 0}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_only_the_weekly_film_list_is_cacheable(self):
+        """The 250 films keep for a day; the hourly showtimes are never kept."""
+        films = self.client.get('/api/ss250')
+        showtimes = self.client.get('/api/showtimes')
+
+        self.assertEqual(films.headers.get('Cache-Control'),
+                         f'public, max-age={server.SS250_BROWSER_TTL}')
+        self.assertIsNone(showtimes.headers.get('Cache-Control'))
 
 
 if __name__ == '__main__':
