@@ -932,19 +932,51 @@ def fetch_academy_events():
     return events
 
 
-def _fetch_braindead_format(url):
-    """Fetch a Brain Dead event page and extract the film format."""
+def _braindead_times(soup):
+    """{'YYYY-MM-DD': ['1:30 PM', ...]} from a film page's ScreeningEvent data."""
+    starts = {}
+
+    def walk(node):
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            if node.get('@type') == 'ScreeningEvent':
+                try:
+                    start = datetime.fromisoformat(node.get('startDate') or '')
+                except ValueError:
+                    start = None
+                if start:
+                    if start.tzinfo:
+                        start = start.astimezone(ssr.PACIFIC)
+                    starts.setdefault(start.strftime('%Y-%m-%d'), set()).add(start.strftime('%H:%M'))
+            for value in node.values():
+                walk(value)
+
+    for script in soup.find_all('script', type='application/ld+json'):
+        try:
+            walk(json.loads(script.string or ''))
+        except ValueError:
+            continue
+    return {day: [datetime.strptime(t, '%H:%M').strftime('%-I:%M %p') for t in sorted(times)]
+            for day, times in starts.items()}
+
+
+def _fetch_braindead_details(url):
+    """Fetch a Brain Dead film page and return its (format, times by date)."""
+    fmt, times = '', {}
     try:
         r = requests.get(url, headers=HEADERS, timeout=10)
         soup = BeautifulSoup(r.text, 'html.parser')
+        times = _braindead_times(soup)
         for label in soup.select('.show-spec-label'):
             if 'Format' in label.get_text():
                 parent_text = label.parent.get_text(' ', strip=True)
                 fmt = re.sub(r'Format:\s*', '', parent_text, flags=re.IGNORECASE).strip()
-                return fmt
+                break
     except Exception:
         pass
-    return ''
+    return fmt, times
 
 
 def fetch_braindead_events():
@@ -979,7 +1011,7 @@ def fetch_braindead_events():
             'theater': 'Brain Dead Studios',
             'title':   title_text,
             'date':    parsed,
-            'times':   ['8:00 PM'],
+            'times':   [],  # only the film page has them; filled in below
             'url':     url,
             'poster':  poster_url,
             'format':  '',
@@ -1001,7 +1033,7 @@ def fetch_braindead_events():
                 'theater': 'Brain Dead Studios',
                 'title':   title_text,
                 'date':    today.strftime('%Y-%m-%d'),
-                'times':   times or ['8:00 PM'],
+                'times':   times,
                 'url':     url,
                 'poster':  poster_url,
                 'format':  '',
@@ -1017,12 +1049,14 @@ def fetch_braindead_events():
             seen.add(key)
             unique.append(e)
 
-    # Fetch formats in parallel
+    # Formats and times come from each film's page. A time that can't be read is
+    # left blank rather than guessed.
     urls = [e['url'] for e in unique]
     with ThreadPoolExecutor(max_workers=8) as ex:
-        formats = list(ex.map(_fetch_braindead_format, urls))
-    for e, fmt in zip(unique, formats):
+        details = list(ex.map(_fetch_braindead_details, urls))
+    for e, (fmt, times) in zip(unique, details):
         e['format'] = fmt
+        e['times'] = times.get(e['date']) or e['times']
 
     return unique
 

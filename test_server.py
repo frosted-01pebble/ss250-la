@@ -120,6 +120,28 @@ class RefreshTest(unittest.TestCase):
 
         self.assertEqual([e['title'] for e in server._cache['data']['events']], ['Foo / Bar'])
 
+    def test_brain_dead_times_come_from_the_film_page(self):
+        """Each date gets its own times, and an unreadable page gets none."""
+        def show(day, slug):
+            """One entry in the homepage's upcoming list."""
+            return (f'<a class="show-link" href="https://studios.wearebraindead.com/movies/{slug}/">'
+                    f'<span class="show__date">{day}</span><span class="show__title">{slug}</span></a>')
+
+        screenings = ','.join(
+            f'{{"@type":"ScreeningEvent","startDate":"{start}"}}'
+            for start in ('2027-01-03T19:00:00-08:00', '2027-01-03T13:30:00-08:00', '2027-01-04T17:15:00-08:00'))
+        self.venues.pages['/movies/foo/'] = Response(
+            text=f'<script type="application/ld+json">{{"@graph":[{screenings}]}}</script>')
+        self.venues.pages['/movies/bar/'] = Response(text='Not found')
+        self.venues.pages['studios.wearebraindead.com'] = Response(text=(
+            '<div data-type="upcoming-shows">'
+            + show('Jan 3, 2027', 'foo') + show('Jan 4, 2027', 'foo') + show('Jan 5, 2027', 'bar') + '</div>'))
+
+        self.assertEqual(
+            {(e['title'], e['date']): e['times'] for e in server.fetch_braindead_events()},
+            {('foo', '2027-01-03'): ['1:30 PM', '7:00 PM'], ('foo', '2027-01-04'): ['5:15 PM'],
+             ('bar', '2027-01-05'): []})
+
     def test_a_failed_refresh_does_not_stop_later_ones(self):
         """The error is reported and the next refresh fills the cache."""
         bad = {'time': '2026-12-22T20:00:00Z', 'movie': {'name': 5}}

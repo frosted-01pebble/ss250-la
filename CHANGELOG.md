@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Brain Dead Studios screenings show their real times instead of 8:00 PM
 
 ## v0.1.1 - 2026-12-22
 - the film list is kept between visits instead of downloaded again on every page load
